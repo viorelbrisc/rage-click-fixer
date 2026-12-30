@@ -40,6 +40,7 @@ export function createHelper() {
   `;
 
   document.head.appendChild(style);
+  el._rcfStyle = style;
   return el;
 }
 
@@ -53,12 +54,28 @@ export function showHelperMessage(el, message, duration) {
   }, duration);
 }
 
-export function highlightElement(el) {
+// Several fixers can guide users to the same element at the same time.
+const highlightOwners = new WeakMap();
+const standaloneHighlights = new Map();
+
+export function highlightElement(el, highlights = standaloneHighlights) {
   if (!el) return;
 
+  const owners = highlightOwners.get(el) ?? new Map();
+  highlightOwners.set(el, owners);
+  clearTimeout(owners.get(highlights));
+
+  function cancel() {
+    clearTimeout(owners.get(highlights));
+    owners.delete(highlights);
+    highlights.delete(el);
+    if (owners.size === 0) {
+      highlightOwners.delete(el);
+      el.removeAttribute("data-rcf-highlight");
+    }
+  }
+
+  owners.set(highlights, setTimeout(cancel, 1800));
+  highlights.set(el, cancel);
   el.setAttribute("data-rcf-highlight", "true");
-  clearTimeout(el._rcfHighlightTimeout);
-  el._rcfHighlightTimeout = setTimeout(() => {
-    el.removeAttribute("data-rcf-highlight");
-  }, 1800);
 }

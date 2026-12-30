@@ -1,19 +1,29 @@
 
 export function detectCluster(clicks, threshold, radius) {
-  if (clicks.length < threshold) {
+  if (!Number.isInteger(threshold) || threshold < 1 || clicks.length < threshold) {
     return { triggered: false };
   }
 
   const recent = clicks.slice(-threshold);
   const first = recent[0];
-  const last = recent[recent.length - 1];
-  const distance = Math.hypot(first.x - last.x, first.y - last.y);
+  // Returning to the starting point must not hide an intervening excursion.
+  let distance = 0;
+  for (const point of recent) {
+    distance = Math.max(distance, Math.hypot(first.x - point.x, first.y - point.y));
+  }
 
   return {
     triggered: distance <= radius,
     distance,
     count: recent.length
   };
+}
+
+const controls = "button, a, input, select, textarea, [role='button']";
+
+// A click can land on a label, icon or SVG nested inside the control.
+function isBlocked(element) {
+  return !!element.closest?.(':disabled, [aria-disabled="true" i], .disabled, .is-disabled, [inert]');
 }
 
 export function classifyTarget(target) {
@@ -24,20 +34,14 @@ export function classifyTarget(target) {
     };
   }
 
-  const disabled =
-    target.matches?.(":disabled") ||
-    target.getAttribute?.("aria-disabled") === "true" ||
-    target.classList?.contains("disabled") ||
-    target.classList?.contains("is-disabled");
-
-  if (disabled) {
+  if (isBlocked(target)) {
     return {
       reason: "disabled-element",
       message: "This control looks disabled or blocked."
     };
   }
 
-  const interactive = target.closest?.("button, a, input, select, textarea, [role='button']");
+  const interactive = target.closest?.(controls);
   if (!interactive) {
     return {
       reason: "dead-zone",
@@ -52,29 +56,18 @@ export function classifyTarget(target) {
 }
 
 export function findNearestWorkingElement(target) {
-  if (!target || !document) return null;
-
-  const candidates = [...document.querySelectorAll("button, a, input, select, textarea, [role='button']")].filter((el) => {
-    const isDisabled =
-      el.matches?.(":disabled") ||
-      el.getAttribute?.("aria-disabled") === "true" ||
-      el.classList?.contains("disabled") ||
-      el.classList?.contains("is-disabled");
-
-    const style = window.getComputedStyle(el);
-    const hidden = style.display === "none" || style.visibility === "hidden";
-
-    return !isDisabled && !hidden;
-  });
-
-  if (!candidates.length) return null;
+  if (!target?.getBoundingClientRect || typeof document === "undefined") return null;
 
   const targetRect = target.getBoundingClientRect();
   let best = null;
   let bestDistance = Number.POSITIVE_INFINITY;
 
-  for (const el of candidates) {
-    if (el === target) continue;
+  for (const el of document.querySelectorAll(controls)) {
+    if (el === target || el.contains?.(target) || isBlocked(el)) continue;
+    // A child of a display:none container can still have display:block.
+    if (el.getClientRects?.().length === 0) continue;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") continue;
 
     const rect = el.getBoundingClientRect();
     const distance = Math.hypot(rect.left - targetRect.left, rect.top - targetRect.top);
